@@ -43,6 +43,10 @@ make -C build
 - `spoa_use_simde_openmp`: use SIMDe support for OpenMP SIMD
 - `spoa_generate_dispatch`: use SIMDe to generate x86 dispatch
 
+On RISC-V targets, CMake skips the x86 compiler flags requested by
+`spoa_build_with_sse4_1` and `spoa_build_with_avx2`. The default build uses
+the SISD implementation.
+
 ### Meson (0.60.0+)
 
 ```bash

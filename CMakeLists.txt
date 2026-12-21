@@ -32,7 +32,11 @@ option(spoa_use_simde_nonvec "Use SIMDe library for nonvectorized code" OFF)
 option(spoa_use_simde_openmp "Use SIMDe support for OpenMP SIMD" OFF)
 option(spoa_generate_dispatch "Use SIMDe to generate x86 dispatch" OFF)
 
-if (NOT spoa_generate_dispatch)
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" spoa_processor_lower)
+if (spoa_processor_lower MATCHES "^riscv" AND
+    (spoa_build_with_sse4_1 OR spoa_build_with_avx2))
+  message(STATUS "Skipping x86-specific optimization flags on RISC-V")
+elseif (NOT spoa_generate_dispatch)
   if (spoa_build_with_sse4_1)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -msse4.1")
   elseif (spoa_build_with_avx2)
