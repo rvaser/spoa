@@ -876,24 +876,33 @@ Alignment SisdAlignmentEngine::Convex(
     i = prev_i;
     j = prev_j;
 
+    // follow only the gap function which produced H_ij
     if (extend_left) {
+      bool is_first = H_ij == pimpl_->E[i * matrix_width + j] + e_;
+      const std::int32_t* gap_row =
+          (is_first ? pimpl_->E : pimpl_->Q) + i * matrix_width;
+      std::int32_t gap_extend = is_first ? e_ : c_;
+
       while (true) {
         alignment.emplace_back(-1, j - 1);
         --j;
-        if (pimpl_->E[i * matrix_width + j] + e_ != pimpl_->E[i * matrix_width + j + 1] &&  // NOLINT
-            pimpl_->Q[i * matrix_width + j] + c_ != pimpl_->Q[i * matrix_width + j + 1]) {  // NOLINT
+        if (gap_row[j] + gap_extend != gap_row[j + 1]) {
           break;
         }
       }
     } else if (extend_up) {
+      bool is_first = H_ij == pimpl_->F[i * matrix_width + j] + e_;
+      const std::int32_t* gap = is_first ? pimpl_->F : pimpl_->O;
+      std::int32_t gap_open = is_first ? g_ : q_;
+      std::int32_t gap_extend = is_first ? e_ : c_;
+
       while (true) {
         bool stop = true;
         prev_i = 0;
         for (const auto& it : rank_to_node[i - 1]->inedges) {
           std::uint32_t pred_i = pimpl_->node_id_to_rank[it->tail->id] + 1;
 
-          if (pimpl_->F[i * matrix_width + j] == pimpl_->F[pred_i * matrix_width + j] + e_ ||  // NOLINT
-              pimpl_->O[i * matrix_width + j] == pimpl_->O[pred_i * matrix_width + j] + c_) {  // NOLINT
+          if (gap[i * matrix_width + j] == gap[pred_i * matrix_width + j] + gap_extend) {  // NOLINT
             prev_i = pred_i;
             stop = false;
             break;
@@ -903,8 +912,7 @@ Alignment SisdAlignmentEngine::Convex(
           for (const auto& it : rank_to_node[i - 1]->inedges) {
             std::uint32_t pred_i = pimpl_->node_id_to_rank[it->tail->id] + 1;
 
-            if (pimpl_->F[i * matrix_width + j] == pimpl_->H[pred_i * matrix_width + j] + g_ ||  // NOLINT
-                pimpl_->O[i * matrix_width + j] == pimpl_->H[pred_i * matrix_width + j] + q_) {  // NOLINT
+            if (gap[i * matrix_width + j] == pimpl_->H[pred_i * matrix_width + j] + gap_open) {  // NOLINT
               prev_i = pred_i;
               break;
             }

@@ -1879,6 +1879,7 @@ Alignment SimdAlignmentEngine<A>::Convex(
 
     // find best predecessor cell
     bool predecessor_found = false, extend_left = false, extend_up = false;
+    bool is_first = true;  // gap function which produced H[j_mod]
 
     if (i != 0) {
       for (std::uint32_t p = 0; p < predecessors.size(); ++p) {
@@ -1898,6 +1899,7 @@ Alignment SimdAlignmentEngine<A>::Convex(
                          H[j_mod] == H_pred[p * T::kNumVar + j_mod] + g_  ||
             (extend_up = H[j_mod] == O_pred[p * T::kNumVar + j_mod] + c_) ||
                          H[j_mod] == H_pred[p * T::kNumVar + j_mod] + q_) {
+          is_first = H[j_mod] == F_pred[p * T::kNumVar + j_mod] + e_;
           prev_i = predecessors[p];
           prev_j = j;
           predecessor_found = true;
@@ -1915,6 +1917,8 @@ Alignment SimdAlignmentEngine<A>::Convex(
                                          H[j_mod] == H_left[T::kNumVar - 1] + g_  ||  // NOLINT
                           (extend_left = H[j_mod] == Q_left[T::kNumVar - 1] + c_) ||  // NOLINT
                                          H[j_mod] == H_left[T::kNumVar - 1] + q_))) {  // NOLINT
+        is_first = H[j_mod] ==
+            (j_mod != 0 ? E[j_mod - 1] : E_left[T::kNumVar - 1]) + e_;
         prev_i = i;
         prev_j = j - 1;
         predecessor_found = true;
@@ -1935,24 +1939,23 @@ Alignment SimdAlignmentEngine<A>::Convex(
     j_div = j / T::kNumVar;
     j_mod = j % T::kNumVar;
 
+    // follow only the gap function which produced H[j_mod]
     if (extend_left) {
+      const __mxxxi* gap_row =
+          (is_first ? pimpl_->E : pimpl_->Q) + i * matrix_width;
+      typename T::type* gap = is_first ? E : Q;
+      typename T::type* gap_left = is_first ? E_left : Q_left;
+      std::int32_t gap_extend = is_first ? e_ : c_;
+
       while (true) {
         // load
         if (j_mod == T::kNumVar - 1) {
-          _mmxxx_store_si(
-              reinterpret_cast<__mxxxi*>(E),
-              pimpl_->E[i * matrix_width + j_div]);
-          _mmxxx_store_si(
-              reinterpret_cast<__mxxxi*>(Q),
-              pimpl_->Q[i * matrix_width + j_div]);
+          _mmxxx_store_si(reinterpret_cast<__mxxxi*>(gap), gap_row[j_div]);
         } else if (j_mod == 0) {  // boarder case
           if (j_div > 0) {
             _mmxxx_store_si(
-                reinterpret_cast<__mxxxi*>(E_left),
-                pimpl_->E[i * matrix_width + j_div - 1]);
-            _mmxxx_store_si(
-                reinterpret_cast<__mxxxi*>(Q_left),
-                pimpl_->Q[i * matrix_width + j_div - 1]);
+                reinterpret_cast<__mxxxi*>(gap_left),
+                gap_row[j_div - 1]);
           }
         }
 
@@ -1961,23 +1964,24 @@ Alignment SimdAlignmentEngine<A>::Convex(
         j_div = j / T::kNumVar;
         j_mod = j % T::kNumVar;
         if ((j == -1) ||
-            (((j_mod != T::kNumVar - 1 &&      E[j_mod] + e_ != E[j_mod + 1]) ||
-              (j_mod == T::kNumVar - 1 && E_left[j_mod] + e_ != E[0]))        &&
-             ((j_mod != T::kNumVar - 1 &&      Q[j_mod] + c_ != Q[j_mod + 1]) ||
-              (j_mod == T::kNumVar - 1 && Q_left[j_mod] + c_ != Q[0])))) {
+            (j_mod != T::kNumVar - 1 && gap[j_mod] + gap_extend != gap[j_mod + 1]) ||  // NOLINT
+            (j_mod == T::kNumVar - 1 && gap_left[j_mod] + gap_extend != gap[0])) {  // NOLINT
           break;
         }
       }
       load_next_segment = true;
     } else if (extend_up) {
+      const __mxxxi* gap_matrix = is_first ? pimpl_->F : pimpl_->O;
+      typename T::type* gap = is_first ? F : O;
+      typename T::type* gap_pred = is_first ? F_pred : O_pred;
+      std::int32_t gap_open = is_first ? g_ : q_;
+      std::int32_t gap_extend = is_first ? e_ : c_;
+
       while (true) {
         // load
         _mmxxx_store_si(
-            reinterpret_cast<__mxxxi*>(F),
-            pimpl_->F[i * matrix_width + j_div]);
-        _mmxxx_store_si(
-            reinterpret_cast<__mxxxi*>(O),
-            pimpl_->O[i * matrix_width + j_div]);
+            reinterpret_cast<__mxxxi*>(gap),
+            gap_matrix[i * matrix_width + j_div]);
 
         predecessors.clear();
         std::uint32_t store_pos = 0;
@@ -1987,19 +1991,15 @@ Alignment SimdAlignmentEngine<A>::Convex(
               reinterpret_cast<__mxxxi*>(&H_pred[store_pos * T::kNumVar]),
               pimpl_->H[predecessors.back() * matrix_width + j_div]);
           _mmxxx_store_si(
-              reinterpret_cast<__mxxxi*>(&F_pred[store_pos * T::kNumVar]),
-              pimpl_->F[predecessors.back() * matrix_width + j_div]);
-          _mmxxx_store_si(
-              reinterpret_cast<__mxxxi*>(&O_pred[store_pos * T::kNumVar]),
-              pimpl_->O[predecessors.back() * matrix_width + j_div]);
+              reinterpret_cast<__mxxxi*>(&gap_pred[store_pos * T::kNumVar]),
+              gap_matrix[predecessors.back() * matrix_width + j_div]);
           ++store_pos;
         }
 
         bool stop = true;
         prev_i = 0;
         for (std::uint32_t p = 0; p < predecessors.size(); ++p) {
-          if (F[j_mod] == F_pred[p * T::kNumVar + j_mod] + e_ ||
-              O[j_mod] == O_pred[p * T::kNumVar + j_mod] + c_) {
+          if (gap[j_mod] == gap_pred[p * T::kNumVar + j_mod] + gap_extend) {
             prev_i = predecessors[p];
             stop = false;
             break;
@@ -2007,8 +2007,7 @@ Alignment SimdAlignmentEngine<A>::Convex(
         }
         if (stop == true) {
           for (std::uint32_t p = 0; p < predecessors.size(); ++p) {
-            if (F[j_mod] == H_pred[p * T::kNumVar + j_mod] + g_ ||
-                O[j_mod] == H_pred[p * T::kNumVar + j_mod] + q_) {
+            if (gap[j_mod] == H_pred[p * T::kNumVar + j_mod] + gap_open) {
               prev_i = predecessors[p];
               break;
             }
@@ -2031,6 +2030,13 @@ Alignment SimdAlignmentEngine<A>::Convex(
       alignment.emplace_back(-1, j);
       --j;
     }
+
+    bool is_first =
+        pimpl_->first_column[i] == pimpl_->first_column[matrix_height + i];
+    const std::int32_t* gap_column =
+        &(pimpl_->first_column[(is_first ? 1 : 2) * matrix_height]);
+    std::int32_t gap_extend = is_first ? e_ : c_;
+
     while (i != 0 && j == -1) {
       alignment.emplace_back(rank_to_node[i - 1]->id, -1);
 
@@ -2040,8 +2046,7 @@ Alignment SimdAlignmentEngine<A>::Convex(
       } else {
         for (const auto& jt : it->inedges) {
           std::uint32_t pred_i = pimpl_->node_id_to_rank[jt->tail->id] + 1;
-          if (pimpl_->first_column[matrix_height + i]     == pimpl_->first_column[matrix_height + pred_i] + e_ ||  // NOLINT
-              pimpl_->first_column[2 * matrix_height + i] == pimpl_->first_column[2 * matrix_height + pred_i] + c_ ) {  // NOLINT
+          if (gap_column[i] == gap_column[pred_i] + gap_extend) {
             i = pred_i;
             break;
           }

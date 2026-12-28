@@ -79,6 +79,39 @@ class SpoaTest: public ::testing::Test {
     }
   }
 
+  // score of an alignment under convex gap penalties
+  static std::int32_t Score(
+      const Alignment& a,
+      const std::string& s,
+      const Graph& gr,
+      std::int32_t m, std::int32_t n,
+      std::int32_t g, std::int32_t e,
+      std::int32_t q, std::int32_t c) {
+    std::int32_t dst = 0, ins = 0, del = 0;
+    auto close_gap = [&] (std::int32_t* len) -> void {
+      if (*len > 0) {
+        dst += std::max(g + (*len - 1) * e, q + (*len - 1) * c);
+        *len = 0;
+      }
+    };
+    for (const auto& it : a) {
+      if (it.first == -1) {
+        close_gap(&del);
+        ++ins;
+      } else if (it.second == -1) {
+        close_gap(&ins);
+        ++del;
+      } else {
+        close_gap(&ins);
+        close_gap(&del);
+        dst += gr.decoder(gr.nodes()[it.first]->code) == s[it.second] ? m : n;
+      }
+    }
+    close_gap(&ins);
+    close_gap(&del);
+    return dst;
+  }
+
   std::vector<std::unique_ptr<biosoup::Sequence>> s;
   std::unique_ptr<AlignmentEngine> ae;
   Graph gr;
@@ -110,6 +143,19 @@ TEST(SpoaAlignmentTest, LargeInput) {
     EXPECT_EQ(
         std::string(exception.what()).substr(11),
         "AlignmentEngine::Prealloc] error: too large sequence!");
+  }
+}
+
+TEST_F(SpoaTest, ConvexTraceback) {
+  for (const auto& type : {AlignmentType::kSW, AlignmentType::kNW}) {
+    // penalties at which short and long gaps use different affine functions
+    Initialize(type, 2, -4, -4, -2, -24, -1, false);
+    for (const auto& it : s) {
+      std::int32_t score = 0;
+      auto a = ae->Align(it->data, gr, &score);
+      EXPECT_EQ(score, Score(a, it->data, gr, 2, -4, -4, -2, -24, -1));
+      gr.AddAlignment(a, it->data);
+    }
   }
 }
 
